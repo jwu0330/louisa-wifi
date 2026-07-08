@@ -1,0 +1,5 @@
+# 真實密碼留在本機,不上傳公開 repo
+networks.csv
+
+# 暫存
+*.tmp
