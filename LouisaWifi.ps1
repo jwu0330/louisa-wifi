@@ -9,6 +9,18 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+# ---- 單一實例:只認「真的開著視窗」的本程式,避免殭屍進程卡住(改用視窗判斷,不用 Mutex)----
+$WinTitle = 'Louisa Wi-Fi 一鍵連線'
+$existing = @(Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Id -ne $PID -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq $WinTitle })
+if ($existing.Count -gt 0) {
+    $sig = '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int n);'
+    $w = Add-Type -MemberDefinition $sig -Name Win -Namespace Native -PassThru
+    [void]$w::ShowWindow($existing[0].MainWindowHandle, 9)   # SW_RESTORE
+    [void]$w::SetForegroundWindow($existing[0].MainWindowHandle)
+    return
+}
+
 # ---- 路徑(專案自包:script 與 networks.csv 同資料夾)----
 $csv = Join-Path $PSScriptRoot 'networks.csv'
 if (-not (Test-Path $csv)) {
@@ -77,6 +89,11 @@ function Show-Editor {
     $grid.RowHeadersWidth = 28; $grid.AutoSizeColumnsMode = 'Fill'
     $grid.EditMode = 'EditOnEnter'                              # 點一下就能選/打
     $grid.Add_DataError({ param($s, $e) $e.ThrowException = $false })  # 容錯,不跳紅框
+    # 新列預設值:SSID = 主力候選、加密 = WPA2PSK(省去每次手選)
+    $grid.Add_DefaultValuesNeeded({ param($s, $e)
+        $e.Row.Cells['SSID'].Value = $CandidateSSIDs[0]
+        $e.Row.Cells['加密'].Value = 'WPA2PSK'
+    })
 
     # 店名、密碼:文字欄;SSID、加密:下拉選單(避免大小寫打錯)
     $cName = New-Object System.Windows.Forms.DataGridViewTextBoxColumn; $cName.Name = '店名'; $cName.HeaderText = '店名'
@@ -128,6 +145,15 @@ $script:nets = Load-Networks
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Louisa Wi-Fi 一鍵連線"; $form.Size = New-Object System.Drawing.Size(420, 340)
 $form.StartPosition = "CenterScreen"; $form.FormBorderStyle = "FixedSingle"; $form.MaximizeBox = $false
+# 啟動時確保視窗跳到最上層並搶到焦點(避免只在工作列閃、沒浮出畫面)
+$form.Add_Shown({
+    $form.WindowState = 'Normal'
+    $form.Activate()
+    $form.BringToFront()
+    $form.TopMost = $true
+    $form.TopMost = $false   # 瞬間置頂後取消,保證浮出又不會一直卡最上層
+    $form.Focus()
+})
 
 $lbl = New-Object System.Windows.Forms.Label
 $lbl.Text = "選擇門市,按「連線」:"; $lbl.Location = '15,15'; $lbl.Size = '385,20'; $form.Controls.Add($lbl)
